@@ -1,0 +1,17 @@
+build/
+.gradle/
+run/
+out/
+bin/
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+.DS_Store
+Thumbs.db
+*.log
+*.xccheckout
