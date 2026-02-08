@@ -23,6 +23,7 @@ public class WhitelistManager {
     private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
     private Set<String> currentWhitelist = new HashSet<>();
     private final boolean hasEasyWhitelist;
+    private boolean lastWhitelistEnabledState = false;
 
     public WhitelistManager(MinecraftServer server) {
         this.server = server;
@@ -46,6 +47,8 @@ public class WhitelistManager {
     public void start() {
         // Ensure whitelist is enabled
         ensureWhitelistEnabled();
+        // Initialize last known state
+        lastWhitelistEnabledState = server.getPlayerManager().isWhitelistEnabled();
         
         long interval = Config.get().refreshRateSeconds;
         // Run immediately and then periodically
@@ -118,7 +121,7 @@ public class WhitelistManager {
 
     private void applyWhitelistChanges(Set<String> newWhitelist) {
         // Ensure whitelist is enabled before applying changes
-        ensureWhitelistEnabled();
+        boolean whitelistWasEnabled = ensureWhitelistEnabled();
         
         ServerCommandSource source = server.getCommandSource();
         
@@ -131,10 +134,14 @@ public class WhitelistManager {
             }
         }
 
+        // Track if any changes were made
+        boolean hasChanges = false;
+        
         // Add players who are in new list but not in current
         for (String name : newWhitelist) {
             if (!currentWhitelist.contains(name)) {
                 runCommand(source, "add", name);
+                hasChanges = true;
             }
         }
         
@@ -142,14 +149,28 @@ public class WhitelistManager {
         for (String name : currentWhitelist) {
             if (!newWhitelist.contains(name)) {
                 runCommand(source, "remove", name);
+                hasChanges = true;
             }
+        }
+        
+        // Check if whitelist enabled state changed
+        boolean currentWhitelistEnabled = server.getPlayerManager().isWhitelistEnabled();
+        if (whitelistWasEnabled || currentWhitelistEnabled != lastWhitelistEnabledState) {
+            hasChanges = true;
         }
         
         // Update local cache
         currentWhitelist = new HashSet<>(newWhitelist);
+        lastWhitelistEnabledState = currentWhitelistEnabled;
+        
+        // Log only if there were changes
+        if (hasChanges) {
+            PolystirolWhitelist.LOGGER.info("Whitelist updated. Total entries: {}, Enabled: {}", 
+                newWhitelist.size(), currentWhitelistEnabled);
+        }
     }
     
-    private void ensureWhitelistEnabled() {
+    private boolean ensureWhitelistEnabled() {
         try {
             // Check if whitelist is enabled
             boolean isEnabled = server.getPlayerManager().isWhitelistEnabled();
@@ -159,9 +180,12 @@ public class WhitelistManager {
                 String cmd = hasEasyWhitelist ? "easywhitelist on" : "whitelist on";
                 server.getCommandManager().getDispatcher().execute(cmd, source);
                 PolystirolWhitelist.LOGGER.info("Whitelist has been enabled");
+                return true; // Indicates whitelist was just enabled
             }
+            return false; // Whitelist was already enabled
         } catch (Exception e) {
             PolystirolWhitelist.LOGGER.error("Failed to enable whitelist", e);
+            return false;
         }
     }
     
